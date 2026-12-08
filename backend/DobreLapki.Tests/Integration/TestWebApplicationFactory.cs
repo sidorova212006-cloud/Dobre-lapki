@@ -14,6 +14,15 @@ namespace DobreLapki.Tests.Integration;
 /// </summary>
 public sealed class TestWebApplicationFactory : WebApplicationFactory<Program>
 {
+    static TestWebApplicationFactory()
+    {
+        // Провайдер выбирается при регистрации сервисов, то есть раньше, чем
+        // WebApplicationFactory применяет ConfigureTestServices. Переменная
+        // окружения доступна уже в WebApplication.CreateBuilder, поэтому тесты
+        // гарантированно идут на in-memory-заглушке, а не на PostgreSQL.
+        Environment.SetEnvironmentVariable("Persistence__Provider", "InMemory");
+    }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");

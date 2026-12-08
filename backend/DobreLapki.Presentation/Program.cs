@@ -5,6 +5,7 @@ using DobreLapki.Domain.Repositories;
 using DobreLapki.Domain.Security;
 using DobreLapki.Domain.Services;
 using DobreLapki.Domain.Storage;
+using DobreLapki.Infrastructure.Postgres;
 using DobreLapki.Infrastructure.Repositories;
 using DobreLapki.Infrastructure.Security;
 using DobreLapki.Infrastructure.Storage;
@@ -21,9 +22,25 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddJsonFile(
     "appsettings.Secrets.json", optional: true, reloadOnChange: true);
 
+// В Development сразу падаем на captive dependency (DbContext в singleton и т. п.).
+if (builder.Environment.IsDevelopment())
+{
+    builder.Host.UseDefaultServiceProvider(options =>
+    {
+        options.ValidateScopes = true;
+        options.ValidateOnBuild = true;
+    });
+}
+
 builder.Services
     .AddOptions<AppOptions>()
     .Bind(builder.Configuration.GetSection(AppOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
+builder.Services
+    .AddOptions<PersistenceOptions>()
+    .Bind(builder.Configuration.GetSection(PersistenceOptions.SectionName))
     .ValidateDataAnnotations()
     .ValidateOnStart();
 
@@ -89,10 +106,31 @@ builder.Services.AddSwaggerGen(options =>
 });
 
 builder.Services.AddSingleton<IPasswordHasher, PasswordHasher>();
-builder.Services.AddSingleton<IAnimalRepository, InMemoryAnimalRepository>();
-builder.Services.AddSingleton<IApplicationRepository, InMemoryApplicationRepository>();
-builder.Services.AddSingleton<IUserRepository, InMemoryUserRepository>();
-builder.Services.AddSingleton<IFavoritesRepository, InMemoryFavoritesRepository>();
+
+var persistence = builder.Configuration
+    .GetSection(PersistenceOptions.SectionName)
+    .Get<PersistenceOptions>() ?? new PersistenceOptions();
+
+if (string.Equals(persistence.Provider, "Postgres", StringComparison.OrdinalIgnoreCase))
+{
+    // PostgreSQL: SQL (Npgsql) — животные и заявки, EF Core — пользователи и избранное.
+    builder.Services.AddPostgresPersistence(builder.Configuration);
+}
+else if (string.Equals(persistence.Provider, "InMemory", StringComparison.OrdinalIgnoreCase))
+{
+    // Заглушка для интеграционных тестов и запуска без базы данных.
+    builder.Services.AddSingleton<IAnimalRepository, InMemoryAnimalRepository>();
+    builder.Services.AddSingleton<IApplicationRepository, InMemoryApplicationRepository>();
+    builder.Services.AddSingleton<IUserRepository, InMemoryUserRepository>();
+    builder.Services.AddSingleton<IFavoritesRepository, InMemoryFavoritesRepository>();
+}
+else
+{
+    throw new InvalidOperationException(
+        $"Persistence:Provider='{persistence.Provider}' не поддерживается. " +
+        "Допустимые значения — 'Postgres' (реальная БД) и 'InMemory' (заглушка для тестов).");
+}
+
 builder.Services.AddSingleton<IFileStorage, MockFileStorage>();
 
 builder.Services.AddScoped<IAnimalService, AnimalService>();
