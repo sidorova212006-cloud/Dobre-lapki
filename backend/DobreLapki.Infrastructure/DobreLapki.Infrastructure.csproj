@@ -9,7 +9,16 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="8.0.11" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\DobreLapki.Domain\DobreLapki.Domain.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Юнит-тесты проверяют внутренний маппер enum'ов БД (DbEnums). -->
+    <InternalsVisibleTo Include="DobreLapki.Tests" />
   </ItemGroup>
 
 </Project>

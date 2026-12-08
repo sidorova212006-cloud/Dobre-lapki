@@ -5,15 +5,43 @@ Full-stack проект сайта приюта «Добрые лапки»:
 - **Frontend** — SPA на **Angular 20** (standalone-компоненты, сигналы, Reactive Forms).
 - **Backend** — **ASP.NET Core Web API (.NET 8)** с трёхслойной архитектурой, Swagger и xUnit-тестами.
 
-Данные хранятся в памяти (без БД и ORM): репозитории спрятаны за интерфейсами, поэтому замена
-хранилища на реальную БД не затронет домен и контроллеры. Frontend работает с API по HTTP,
-mock-слоя больше нет.
+Данные хранятся в **PostgreSQL**: схема создаётся SQL-скриптами (без миграций EF), животные
+и заявки работают через чистый SQL (Npgsql), пользователи и избранное — через EF Core.
+In-memory-реализации сохранены для интеграционных тестов и запуска без базы данных;
+режим переключается настройкой `Persistence:Provider` (`Postgres` | `InMemory`). Frontend
+работает с API по HTTP, mock-слоя больше нет.
 
 ---
 
 ## Запуск
 
-Требования: **Node.js 20+** и **.NET 8 SDK**.
+Требования: **Node.js 20+**, **.NET 8 SDK**, а для режима `Postgres` — **PostgreSQL 14+**
+(проверено на сервере, порт 5432) и pgAdmin или клиент `psql`.
+
+### 0. База данных (режим Postgres)
+
+Выполните скрипты по порядку (все они идемпотентны, `02` можно запускать повторно):
+
+```bash
+psql -h localhost -U postgres -d postgres -f backend/database/00_create_database.sql
+psql -h localhost -U postgres -d dobre_lapki -f backend/database/01_create_tables.sql
+psql -h localhost -U postgres -d dobre_lapki -f backend/database/02_seed_data.sql
+```
+
+Альтернатива в pgAdmin: создайте базу `dobre_lapki` вручную (правый клик по Databases →
+Create → Database, Owner `postgres`, Encoding UTF8), затем в Query Tool выбранной базы
+выполните содержимое `01_create_tables.sql` и `02_seed_data.sql`.
+
+Пароль БД хранится вне git: скопируйте `appsettings.Secrets.example.json` в
+`appsettings.Secrets.json` и укажите реальный пароль в `ConnectionStrings:Default`, либо
+выполните из каталога `DobreLapki.Presentation`:
+
+```bash
+dotnet user-secrets set "ConnectionStrings:Default" "Host=localhost;Port=5432;Database=dobre_lapki;Username=postgres;Password=…"
+```
+
+Переключатель хранилища — `Persistence:Provider`: `Postgres` (по умолчанию) или `InMemory`
+(тесты и запуск без БД, демо-данные из `SeedData`).
 
 ### 1. Backend
 
@@ -49,12 +77,16 @@ dotnet test backend/DobreLapki.sln                 # unit + integration тест
 | Email  | `user@example.com` |
 | Пароль | `password123`      |
 
+Демо-аккаунт существует **только в режиме `InMemory`**. В режиме `Postgres` пользователь
+регистрируется через UI/API (`POST /api/v1/users/register`); демо-заявки в базе при этом уже есть.
+
 Токенов и JWT нет: `POST /api/v1/users/login` возвращает профиль пользователя, а SPA хранит его
 в `localStorage` (или `sessionStorage`, если снять галочку «Запомнить меня»). `/profile` и
 `/apply/:animalId` защищены `authGuard`.
 
-> In-memory хранилище очищается при перезапуске API: 15 животных, 2 заявки и демо-пользователь
-> создаются заново из `SeedData`.
+> В режиме `InMemory` хранилище очищается при перезапуске API: 15 животных, 2 заявки и
+> демо-пользователь создаются заново из `SeedData`. В режиме `Postgres` данные сохраняются,
+> а каталог и две заявки загружает скрипт `02_seed_data.sql`.
 
 ---
 
@@ -64,16 +96,19 @@ dotnet test backend/DobreLapki.sln                 # unit + integration тест
 backend/
 ├── DobreLapki.sln
 ├── DobreLapki.Domain/          # сущности, правила, сервисы, интерфейсы репозиториев — без зависимостей
-├── DobreLapki.Infrastructure/  # in-memory репозитории, PBKDF2, MockFileStorage, seed-данные
+├── DobreLapki.Infrastructure/  # PostgreSQL (SQL + EF Core), in-memory репозитории, PBKDF2, seed
 ├── DobreLapki.Presentation/    # контроллеры, DTO, middleware, Program.cs, конфигурация
 └── DobreLapki.Tests/           # xUnit: домен, репозитории, интеграционные тесты API
+
+backend/database/               # SQL-скрипты схемы и идемпотентного сида (00 → 01 → 02)
 ```
 
 - **Domain** не ссылается на Infrastructure/Presentation. Здесь живут `Animal`, `Application`,
   `User`, доменные правила (`AnimalRules`, `ApplicationRules`, `UserRules`), `TextSanitizer`
   (защита от XSS), `PaginationGuard`, `IFileStorage`, `IPasswordHasher` и доменные сервисы.
-- **Infrastructure** реализует репозитории поверх `List<T>`/`Dictionary<TKey,TValue>` с `lock`,
-  PBKDF2-хеширование паролей и заглушку файлового хранилища.
+- **Infrastructure** содержит PostgreSQL-реализации репозиториев: чистый SQL (Npgsql) для
+  животных и заявок, EF Core — для пользователей и избранного. In-memory реализации остались
+  для тестов и запуска без БД; PBKDF2-хеширование паролей — общее для обоих режимов.
 - **Presentation** — тонкие контроллеры: валидация DTO, маппинг в доменные черновики, вызов
   сервисов. Ошибки обрабатываются глобально.
 - Настройки — через `IOptions<T>` с `ValidateDataAnnotations()` и `ValidateOnStart()`.
@@ -201,9 +236,10 @@ src/
 
 ## Тесты
 
-- **Backend:** 71 тест — доменные правила и `PaginationGuard`, in-memory репозитории,
-  интеграционные тесты через `WebApplicationFactory` (статусы, `Location`, единый формат ошибок,
-  пагинация, избранное, вход/регистрация).
+- **Backend:** 79 тестов — доменные правила и `PaginationGuard`, in-memory репозитории,
+  маппинг enum'ов БД (`DbEnums`), интеграционные тесты через `WebApplicationFactory`
+  (статусы, `Location`, единый формат ошибок, пагинация, избранное, вход/регистрация).
+  Интеграционные тесты принудительно идут на `InMemory` через `Persistence__Provider`.
 - **Frontend:** Karma/Jasmine + `HttpTestingController` — `ApiService` (включая преобразование
   ошибок), `AnimalsService` (параметры фильтров и пагинации), `SessionService` (вход,
   регистрация, профиль), `FavoritesService`, а также smoke-тест `App`.
@@ -260,6 +296,10 @@ SVG-заглушка (data URI, без сети).
 - **Избранное** — отдельные add/remove endpoint'ы (`POST`/`DELETE /favorites/{animalId}`),
   список отдаётся постранично как id, чтобы не дублировать данные животных.
 - **Пароли** хешируются PBKDF2 (`PasswordHasher`), в открытом виде не хранятся и не логируются.
+- **Хранилище** — PostgreSQL: схема описана SQL-скриптами без миграций EF; животные и заявки
+  читаются/пишутся чистым SQL через Npgsql (join'ы, динамические фильтры, пакетная загрузка фото),
+  пользователи и избранное — через EF Core. In-memory-реализации остаются для тестов и запуска
+  без базы данных.
 - **Секреты** — `appsettings.Secrets.example.json` как шаблон; реальный
   `appsettings.Secrets.json` исключён из git.
 - **Ошибки** — единый `ErrorResponse` для middleware, `InvalidModelStateResponseFactory` и
