@@ -11,6 +11,9 @@ public sealed class AdoptionApplication
     /// <summary>Животное, на которое подана заявка.</summary>
     public required Animal Animal { get; set; }
 
+    /// <summary>Идентификатор автора заявки (null — историческая заявка).</summary>
+    public int? UserId { get; set; }
+
     /// <summary>Статус заявки.</summary>
     public ApplicationStatus Status { get; set; } = ApplicationStatus.Pending;
 

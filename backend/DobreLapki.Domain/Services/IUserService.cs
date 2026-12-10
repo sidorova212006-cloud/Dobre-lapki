@@ -19,9 +19,11 @@ public interface IUserService
     /// <summary>Проверяет учётные данные и возвращает пользователя.</summary>
     Task<User> LoginAsync(UserLogin draft, CancellationToken cancellationToken);
 
-    /// <summary>Обновляет профиль пользователя.</summary>
-    Task<User> UpdateAsync(int id, UserUpdateDraft draft, CancellationToken cancellationToken);
+    /// <summary>Обновляет профиль пользователя (сам пользователь или администратор).</summary>
+    Task<User> UpdateAsync(
+        int id, UserUpdateDraft draft, int actorId, string actorRole,
+        CancellationToken cancellationToken);
 
-    /// <summary>Удаляет пользователя или бросает NotFoundException.</summary>
-    Task DeleteAsync(int id, CancellationToken cancellationToken);
+    /// <summary>Удаляет пользователя (только администратор, кроме себя и админов).</summary>
+    Task DeleteAsync(int id, int actorId, string actorRole, CancellationToken cancellationToken);
 }

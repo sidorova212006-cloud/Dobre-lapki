@@ -35,3 +35,30 @@ public sealed class ConflictException : DomainException
     {
     }
 }
+
+/// <summary>Не аутентифицирован (HTTP 401).</summary>
+public sealed class UnauthorizedException : DomainException
+{
+    /// <summary>Создаёт ошибку «не авторизован».</summary>
+    public UnauthorizedException(string message) : base(message)
+    {
+    }
+}
+
+/// <summary>Недостаточно прав (HTTP 403).</summary>
+public sealed class ForbiddenException : DomainException
+{
+    /// <summary>Создаёт ошибку «доступ запрещён».</summary>
+    public ForbiddenException(string message) : base(message)
+    {
+    }
+}
+
+/// <summary>Вход в заблокированный аккаунт (HTTP 403).</summary>
+public sealed class AccountBlockedException : DomainException
+{
+    /// <summary>Создаёт ошибку «аккаунт заблокирован».</summary>
+    public AccountBlockedException(string message) : base(message)
+    {
+    }
+}

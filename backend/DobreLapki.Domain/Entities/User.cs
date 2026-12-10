@@ -1,3 +1,5 @@
+using DobreLapki.Domain.Enums;
+
 namespace DobreLapki.Domain.Entities;
 
 /// <summary>Пользователь приюта.</summary>
@@ -23,4 +25,13 @@ public sealed class User
 
     /// <summary>Соль пароля (никогда не отдаётся клиенту).</summary>
     public string PasswordSalt { get; set; } = string.Empty;
+
+    /// <summary>Роль пользователя.</summary>
+    public UserRole Role { get; set; } = UserRole.User;
+
+    /// <summary>Заблокирован ли аккаунт.</summary>
+    public bool IsBlocked { get; set; }
+
+    /// <summary>Дата регистрации (UTC).</summary>
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }

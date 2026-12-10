@@ -1,0 +1,128 @@
+<div class="page">
+  <div class="container admin-users">
+    <header class="admin-users__head">
+      <div>
+        <h1 class="admin-users__title">Пользователи</h1>
+        <p class="admin-users__text">Управление аккаунтами, ролями и блокировками.</p>
+      </div>
+    </header>
+
+    <section class="panel admin-users__panel">
+      <form class="admin-users__toolbar" (ngSubmit)="submitSearch()">
+        <app-input
+          [formControl]="search"
+          label="Поиск"
+          icon="search"
+          placeholder="Имя или email"
+          autocomplete="off"
+        />
+        <div class="admin-users__toolbar-actions">
+          <app-button type="submit" size="sm">
+            <span class="btn__icon"><app-icon name="search" [size]="16" /></span>
+            Найти
+          </app-button>
+          <app-button variant="secondary" size="sm" type="button" (click)="resetSearch()">
+            Сбросить
+          </app-button>
+        </div>
+      </form>
+
+      @if (loading()) {
+        <div class="admin-users__skeletons">
+          @for (item of skeletons; track item) {
+            <div class="admin-users__skeleton-row">
+              <app-skeleton width="18%" height="16px" />
+              <app-skeleton width="26%" height="16px" />
+              <app-skeleton width="14%" height="16px" />
+              <app-skeleton width="12%" height="24px" radius="var(--radius-pill)" />
+              <app-skeleton width="10%" height="16px" />
+            </div>
+          }
+        </div>
+      } @else if (error()) {
+        <app-error-state
+          title="Не удалось загрузить пользователей"
+          [message]="error()"
+          (retry)="load()"
+        />
+      } @else if (rows().length === 0) {
+        <app-empty-state
+          icon="users"
+          title="Пользователи не найдены"
+          text="Попробуйте изменить поисковый запрос."
+        />
+      } @else {
+        <div class="admin-users__table-wrap">
+          <table class="admin-users__table">
+            <thead>
+              <tr>
+                <th scope="col">Имя</th>
+                <th scope="col">Email</th>
+                <th scope="col">Телефон</th>
+                <th scope="col">Роль</th>
+                <th scope="col">Статус</th>
+                <th scope="col">Создан</th>
+                <th scope="col">Действия</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (user of rows(); track user.id) {
+                <tr>
+                  <td class="admin-users__name">{{ user.name }}</td>
+                  <td>{{ user.email }}</td>
+                  <td>{{ user.phone || '—' }}</td>
+                  <td>
+                    <app-badge [tone]="roleTone(user.role)" [text]="roleLabel(user.role)" />
+                  </td>
+                  <td>
+                    <app-badge [tone]="statusTone(user)" [text]="statusText(user)" />
+                  </td>
+                  <td>{{ formatDate(user.createdAt) }}</td>
+                  <td>
+                    @if (canManage(user)) {
+                      <app-button
+                        variant="secondary"
+                        size="sm"
+                        [loading]="busyId() === user.id"
+                        [disabled]="busyId() !== null && busyId() !== user.id"
+                        (click)="toggleBlock(user)"
+                      >
+                        {{ user.isBlocked ? 'Разблокировать' : 'Заблокировать' }}
+                      </app-button>
+                    } @else {
+                      <span class="admin-users__dash">—</span>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <footer class="admin-users__pagination">
+          <span>Страница {{ page() }} из {{ totalPages() }} · всего {{ totalCount() }}</span>
+          <div class="admin-users__pagination-actions">
+            <app-button
+              variant="secondary"
+              size="sm"
+              type="button"
+              [disabled]="page() <= 1"
+              (click)="previousPage()"
+            >
+              Назад
+            </app-button>
+            <app-button
+              variant="secondary"
+              size="sm"
+              type="button"
+              [disabled]="page() >= totalPages()"
+              (click)="nextPage()"
+            >
+              Вперёд
+            </app-button>
+          </div>
+        </footer>
+      }
+    </section>
+  </div>
+</div>

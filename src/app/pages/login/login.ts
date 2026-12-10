@@ -6,6 +6,7 @@ import { merge, startWith } from 'rxjs';
 
 import { SessionService } from '../../core/services/session.service';
 import { ToastService } from '../../core/services/toast.service';
+import { ApiError } from '../../core/models/api-error';
 import { errorMessage } from '../../core/utils/async-state';
 import { controlError } from '../../core/utils/form-errors';
 import { AuthLayoutComponent } from '../../layout/auth-layout/auth-layout';
@@ -56,6 +57,7 @@ export class LoginPage {
   protected readonly submitting = signal(false);
   protected readonly submitted = signal(false);
   protected readonly serverError = signal('');
+  protected readonly accountBlocked = signal('');
 
   protected readonly emailError = computed<string | null>(() => {
     this.formTick();
@@ -81,17 +83,22 @@ export class LoginPage {
 
     this.submitting.set(true);
     this.serverError.set('');
+    this.accountBlocked.set('');
     const value = this.form.getRawValue();
 
     this.session.login({ email: value.email, password: value.password, remember: this.form.controls.remember.value }).subscribe({
       next: (user) => {
         this.submitting.set(false);
         this.toast.success(`Добро пожаловать, ${user.name}!`);
-        const redirect = this.route.snapshot.queryParamMap.get('redirect') ?? '/profile';
+        const redirect = this.route.snapshot.queryParamMap.get('redirect') ?? '/';
         void this.router.navigateByUrl(redirect);
       },
       error: (error: unknown) => {
         this.submitting.set(false);
+        if (error instanceof ApiError && error.status === 403) {
+          this.accountBlocked.set(error.message || 'Аккаунт заблокирован');
+          return;
+        }
         this.serverError.set(errorMessage(error));
       },
     });

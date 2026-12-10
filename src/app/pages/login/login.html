@@ -12,6 +12,13 @@
       </p>
     }
 
+    @if (accountBlocked()) {
+      <p class="auth-form__alert auth-form__alert--blocked" role="alert">
+        <app-icon name="circle-alert" [size]="16" />
+        {{ accountBlocked() }}
+      </p>
+    }
+
     <app-input
       formControlName="email"
       label="Email"

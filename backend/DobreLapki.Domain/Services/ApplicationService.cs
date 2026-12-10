@@ -3,6 +3,7 @@ using DobreLapki.Domain.Entities;
 using DobreLapki.Domain.Enums;
 using DobreLapki.Domain.Models;
 using DobreLapki.Domain.Repositories;
+using DobreLapki.Domain.Security;
 using DobreLapki.Domain.Validation;
 
 namespace DobreLapki.Domain.Services;
@@ -22,27 +23,44 @@ public sealed class ApplicationService : IApplicationService
 
     /// <inheritdoc />
     public Task<PagedResult<AdoptionApplication>> GetPagedAsync(
-        int page, int pageSize, CancellationToken cancellationToken)
+        int page, int pageSize, ApplicationStatus? status, CancellationToken cancellationToken)
     {
         PaginationGuard.Validate(page, pageSize);
-        return _repository.GetPagedAsync(page, pageSize, cancellationToken);
+        return _repository.GetPagedAsync(page, pageSize, status, cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task<AdoptionApplication> GetByIdAsync(int id, CancellationToken cancellationToken)
+    public Task<PagedResult<AdoptionApplication>> GetForUserAsync(
+        int userId, int page, int pageSize, CancellationToken cancellationToken)
+    {
+        PaginationGuard.Validate(page, pageSize);
+        return _repository.GetForUserAsync(userId, page, pageSize, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<AdoptionApplication> GetByIdAsync(
+        int id, int actorId, string actorRole, CancellationToken cancellationToken)
     {
         if (id <= 0)
         {
             throw new DomainValidationException("Идентификатор заявки должен быть положительным.");
         }
 
-        return await _repository.GetByIdAsync(id, cancellationToken)
+        var application = await _repository.GetByIdAsync(id, cancellationToken)
             ?? throw new NotFoundException($"Заявка с идентификатором {id} не найдена.");
+
+        // Чужая заявка для обычного пользователя выглядит как отсутствующая (защита от IDOR).
+        if (application.UserId != actorId && !UserRoles.IsStaff(actorRole))
+        {
+            throw new NotFoundException($"Заявка с идентификатором {id} не найдена.");
+        }
+
+        return application;
     }
 
     /// <inheritdoc />
     public async Task<AdoptionApplication> CreateAsync(
-        ApplicationDraft draft, CancellationToken cancellationToken)
+        ApplicationDraft draft, int userId, CancellationToken cancellationToken)
     {
         var normalized = ApplicationRules.Normalize(draft);
 
@@ -60,6 +78,7 @@ public sealed class ApplicationService : IApplicationService
         var application = new AdoptionApplication
         {
             Animal = animal,
+            UserId = userId,
             Status = ApplicationStatus.Pending,
             FullName = normalized.FullName,
             Email = normalized.Email,
@@ -73,18 +92,19 @@ public sealed class ApplicationService : IApplicationService
 
     /// <inheritdoc />
     public async Task<AdoptionApplication> UpdateAsync(
-        int id, ApplicationUpdateDraft draft, CancellationToken cancellationToken)
+        int id, ApplicationUpdateDraft draft, string actorRole, CancellationToken cancellationToken)
     {
-        var existing = await GetByIdAsync(id, cancellationToken);
+        if (!UserRoles.IsStaff(actorRole))
+        {
+            throw new ForbiddenException("Доступ запрещён.");
+        }
+
+        var existing = await _repository.GetByIdAsync(id, cancellationToken)
+            ?? throw new NotFoundException($"Заявка с идентификатором {id} не найдена.");
 
         if (!Enum.IsDefined(draft.Status))
         {
             throw new DomainValidationException("Недопустимый статус заявки.");
-        }
-
-        if (existing.Status != ApplicationStatus.Pending && existing.Status != draft.Status)
-        {
-            throw new ConflictException("Решение по заявке уже принято и не может быть изменено.");
         }
 
         existing.Status = draft.Status;

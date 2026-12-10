@@ -1,0 +1,143 @@
+<div class="page">
+  <div class="container applications">
+    <header class="applications__head">
+      <div>
+        <h1 class="applications__title">Заявки</h1>
+        <p class="applications__text">
+          Все заявки на усыновление: фильтруйте и меняйте статус решения.
+        </p>
+      </div>
+    </header>
+
+    <section class="panel applications__panel">
+      <div class="applications__filters" role="group" aria-label="Фильтр по статусу">
+        @for (item of filters; track item.value) {
+          <button
+            type="button"
+            class="applications__chip"
+            [class.applications__chip--active]="filter() === item.value"
+            (click)="selectFilter(item.value)"
+          >
+            {{ item.label }}
+          </button>
+        }
+      </div>
+
+      @if (loading()) {
+        <div class="applications__list">
+          @for (item of skeletons; track item) {
+            <div class="applications__skeleton">
+              <app-skeleton width="46px" height="46px" radius="var(--radius-pill)" />
+              <div class="applications__skeleton-body">
+                <app-skeleton width="32%" height="18px" />
+                <app-skeleton width="55%" height="14px" />
+                <app-skeleton width="70%" height="14px" />
+              </div>
+            </div>
+          }
+        </div>
+      } @else if (error()) {
+        <app-error-state
+          title="Не удалось загрузить заявки"
+          [message]="error()"
+          (retry)="load()"
+        />
+      } @else if (rows().length === 0) {
+        <app-empty-state
+          icon="calendar"
+          title="Заявок не найдено"
+          text="Для выбранного статуса заявок пока нет."
+        />
+      } @else {
+        <div class="applications__list">
+          @for (application of rows(); track application.id) {
+            <article class="application-card">
+              <header class="application-card__head">
+                <div class="application-card__animal">
+                  @if (application.animal.photos[0]; as photo) {
+                    <img
+                      class="application-card__photo"
+                      [src]="photo"
+                      [alt]="application.animal.name"
+                      appImgFallback
+                    />
+                  } @else {
+                    <span class="application-card__photo application-card__photo--empty">
+                      <app-icon name="paw-print" [size]="20" />
+                    </span>
+                  }
+                  <div>
+                    <a
+                      class="application-card__animal-link"
+                      [routerLink]="['/animals', application.animal.id]"
+                      >{{ application.animal.name }}</a
+                    >
+                    <p class="application-card__date">Создана {{ formatDate(application.createdAt) }}</p>
+                  </div>
+                </div>
+                <app-badge [tone]="application.status" />
+              </header>
+
+              <dl class="application-card__contacts">
+                <div>
+                  <dt>Заявитель</dt>
+                  <dd>{{ application.fullName }}</dd>
+                </div>
+                <div>
+                  <dt>Email</dt>
+                  <dd>{{ application.email }}</dd>
+                </div>
+                <div>
+                  <dt>Телефон</dt>
+                  <dd>{{ application.phone }}</dd>
+                </div>
+              </dl>
+
+              <p class="application-card__about">{{ application.about }}</p>
+
+              <footer class="application-card__footer">
+                <label class="application-card__status">
+                  <span>Статус</span>
+                  <select
+                    class="select"
+                    [value]="application.status"
+                    [disabled]="busyId() === application.id"
+                    (change)="changeStatus(application, $event)"
+                  >
+                    @for (status of statusOptions; track status) {
+                      <option [value]="status">{{ statusLabel[status] }}</option>
+                    }
+                  </select>
+                </label>
+              </footer>
+            </article>
+          }
+        </div>
+
+        <footer class="applications__pagination">
+          <span>Страница {{ page() }} из {{ totalPages() }} · всего {{ totalCount() }}</span>
+          <div class="applications__pagination-actions">
+            <app-button
+              variant="secondary"
+              size="sm"
+              type="button"
+              [disabled]="page() <= 1"
+              (click)="previousPage()"
+            >
+              Назад
+            </app-button>
+            <app-button
+              variant="secondary"
+              size="sm"
+              type="button"
+              [disabled]="page() >= totalPages()"
+              (click)="nextPage()"
+            >
+              Вперёд
+            </app-button>
+          </div>
+        </footer>
+      }
+    </section>
+  </div>
+</div>
