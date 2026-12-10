@@ -9,6 +9,10 @@ public interface IUserRepository
     /// <summary>Возвращает страницу пользователей.</summary>
     Task<PagedResult<User>> GetPagedAsync(int page, int pageSize, CancellationToken cancellationToken);
 
+    /// <summary>Возвращает страницу пользователей с поиском по имени и email.</summary>
+    Task<PagedResult<User>> GetPagedAsync(
+        int page, int pageSize, string? search, CancellationToken cancellationToken);
+
     /// <summary>Возвращает пользователя по идентификатору или null.</summary>
     Task<User?> GetByIdAsync(int id, CancellationToken cancellationToken);
 

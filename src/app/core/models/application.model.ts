@@ -12,6 +12,8 @@ export interface Application {
   about: string;
   /** ISO-дата создания заявки. */
   createdAt: string;
+  /** Автор заявки; null — историческая заявка. */
+  userId?: number | null;
 }
 
 export interface CreateApplicationDto {

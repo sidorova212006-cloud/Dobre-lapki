@@ -14,9 +14,9 @@ public sealed class InMemoryUserRepository : IUserRepository
     private readonly Dictionary<int, User> _items;
     private int _nextId;
 
-    /// <summary>Создаёт репозиторий с демонстрационным пользователем.</summary>
+    /// <summary>Создаёт репозиторий с демонстрационными пользователями трёх ролей.</summary>
     public InMemoryUserRepository(IPasswordHasher passwordHasher)
-        : this(new[] { SeedData.CreateDemoUser(passwordHasher) })
+        : this(SeedData.CreateDemoUsers(passwordHasher))
     {
     }
 
@@ -32,13 +32,29 @@ public sealed class InMemoryUserRepository : IUserRepository
 
     /// <inheritdoc />
     public Task<PagedResult<User>> GetPagedAsync(
-        int page, int pageSize, CancellationToken cancellationToken)
+        int page, int pageSize, CancellationToken cancellationToken) =>
+        GetPagedAsync(page, pageSize, null, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<PagedResult<User>> GetPagedAsync(
+        int page, int pageSize, string? search, CancellationToken cancellationToken)
     {
         lock (_sync)
         {
-            var total = _items.Count;
-            IReadOnlyList<User> items = _items.Values
-                .OrderBy(user => user.Id)
+            var query = _items.Values.AsEnumerable();
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var term = search.Trim();
+                query = query.Where(user =>
+                    user.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    user.Email.Contains(term, StringComparison.OrdinalIgnoreCase));
+            }
+
+            var total = query.Count();
+            IReadOnlyList<User> items = query
+                .OrderByDescending(user => user.CreatedAt)
+                .ThenByDescending(user => user.Id)
                 .Skip(PaginationGuard.Skip(page, pageSize))
                 .Take(pageSize)
                 .ToList();

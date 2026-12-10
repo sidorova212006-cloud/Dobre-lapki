@@ -1,11 +1,13 @@
 using DobreLapki.Domain.Common;
 using DobreLapki.Domain.Enums;
 using DobreLapki.Domain.Filters;
+using DobreLapki.Domain.Security;
 using DobreLapki.Domain.Services;
 using DobreLapki.Presentation.Contracts.Animals;
 using DobreLapki.Presentation.Contracts.Common;
 using DobreLapki.Presentation.Mapping;
 using DobreLapki.Presentation.Options;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 
@@ -74,6 +76,7 @@ public sealed class AnimalsController : ControllerBase
 
     /// <summary>Создаёт животное.</summary>
     [HttpPost]
+    [Authorize(Roles = $"{UserRoles.Admin},{UserRoles.Moderator}")]
     [ProducesResponseType(typeof(AnimalDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status409Conflict)]
@@ -87,6 +90,7 @@ public sealed class AnimalsController : ControllerBase
 
     /// <summary>Полностью обновляет животное.</summary>
     [HttpPut("{id:int}")]
+    [Authorize(Roles = $"{UserRoles.Admin},{UserRoles.Moderator}")]
     [ProducesResponseType(typeof(AnimalDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
@@ -100,6 +104,7 @@ public sealed class AnimalsController : ControllerBase
 
     /// <summary>Удаляет животное.</summary>
     [HttpDelete("{id:int}")]
+    [Authorize(Roles = $"{UserRoles.Admin},{UserRoles.Moderator}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken)

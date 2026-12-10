@@ -138,7 +138,7 @@ public sealed class InMemoryRepositoriesTests
         Assert.Equal(ApplicationStatus.Approved, updated!.Status);
         Assert.False(await repository.ExistsPendingAsync(1, "ivan@example.com", default));
 
-        var page = await repository.GetPagedAsync(1, 10, default);
+        var page = await repository.GetPagedAsync(1, 10, null, default);
         Assert.Single(page.Items);
         Assert.Equal(1, page.TotalCount);
 

@@ -11,7 +11,19 @@ public static class SeedData
     public const string DemoEmail = "user@example.com";
 
     /// <summary>Пароль демонстрационного пользователя.</summary>
-    public const string DemoPassword = "password123";
+    public const string DemoPassword = "User1234!";
+
+    /// <summary>Email демонстрационного модератора.</summary>
+    public const string ModeratorEmail = "moderator@example.com";
+
+    /// <summary>Пароль демонстрационного модератора.</summary>
+    public const string ModeratorPassword = "Mod1234!";
+
+    /// <summary>Email демонстрационного администратора.</summary>
+    public const string AdminEmail = "admin@example.com";
+
+    /// <summary>Пароль демонстрационного администратора.</summary>
+    public const string AdminPassword = "Admin1234!";
 
     /// <summary>Создаёт каталог животных.</summary>
     public static IReadOnlyList<Animal> CreateAnimals()
@@ -96,19 +108,47 @@ public static class SeedData
         };
     }
 
-    /// <summary>Создаёт демонстрационного пользователя.</summary>
-    public static User CreateDemoUser(IPasswordHasher passwordHasher)
+    /// <summary>Создаёт демонстрационные учётные записи всех трёх ролей.</summary>
+    public static IReadOnlyList<User> CreateDemoUsers(IPasswordHasher passwordHasher)
     {
-        var (hash, salt) = passwordHasher.HashPassword(DemoPassword);
+        return new List<User>
+        {
+            CreateUser(passwordHasher, 1, "Анна", DemoEmail, DemoPassword,
+                UserRole.User, "dp-user", "+7 900 000-00-00"),
+            CreateUser(passwordHasher, 2, "Модератор", ModeratorEmail, ModeratorPassword,
+                UserRole.Moderator, "dp-moderator", "+7 900 000-00-01"),
+            CreateUser(passwordHasher, 3, "Администратор", AdminEmail, AdminPassword,
+                UserRole.Admin, "dp-admin", "+7 900 000-00-02")
+        };
+    }
+
+    /// <summary>Создаёт демонстрационного пользователя (роль user).</summary>
+    public static User CreateDemoUser(IPasswordHasher passwordHasher) =>
+        CreateDemoUsers(passwordHasher)[0];
+
+    private static User CreateUser(
+        IPasswordHasher passwordHasher,
+        int id,
+        string name,
+        string email,
+        string password,
+        UserRole role,
+        string avatarSeed,
+        string phone)
+    {
+        var (hash, salt) = passwordHasher.HashPassword(password);
         return new User
         {
-            Id = 1,
-            Name = "Анна",
-            Email = DemoEmail,
-            Phone = "+7 900 000-00-00",
-            Avatar = "https://picsum.photos/seed/dp-user/200/200",
+            Id = id,
+            Name = name,
+            Email = email,
+            Phone = phone,
+            Avatar = $"https://picsum.photos/seed/{avatarSeed}/200/200",
             PasswordHash = hash,
-            PasswordSalt = salt
+            PasswordSalt = salt,
+            Role = role,
+            IsBlocked = false,
+            CreatedAt = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero).AddDays(id)
         };
     }
 

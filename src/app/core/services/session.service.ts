@@ -1,39 +1,69 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { Observable, tap, throwError } from 'rxjs';
+import { Observable, catchError, map, of, shareReplay, tap, throwError } from 'rxjs';
 
 import { LoginDto, RegisterDto, UpdateUserDto, User } from '../models/user.model';
 import { ToastService } from './toast.service';
 import { UsersService } from './users.service';
 
-const STORAGE_KEY = 'dp.session';
-
-/** Сессия пользователя: вход/регистрация через API и хранение профиля локально. */
+/**
+ * Сессия пользователя на серверной cookie.
+ * Профиль хранится только в памяти и восстанавливается через GET /users/me.
+ */
 @Injectable({ providedIn: 'root' })
 export class SessionService {
   private readonly users = inject(UsersService);
   private readonly toast = inject(ToastService);
 
-  private readonly state = signal<User | null>(this.read());
+  private readonly state = signal<User | null>(null);
+  private loaded = false;
+  private loading$: Observable<User | null> | null = null;
 
   readonly user = this.state.asReadonly();
   readonly isAuthenticated = computed(() => this.state() !== null);
+  readonly isStaff = computed(() => {
+    const role = this.state()?.role;
+    return role === 'moderator' || role === 'admin';
+  });
+  readonly isAdmin = computed(() => this.state()?.role === 'admin');
+
+  /** Загружает текущего пользователя один раз; 401 и прочие ошибки означают гостя. */
+  ensureLoaded(): Observable<User | null> {
+    if (this.loaded) {
+      return of(this.state());
+    }
+    if (this.loading$) {
+      return this.loading$;
+    }
+
+    const request$ = this.users.me().pipe(
+      map((user) => {
+        this.setUser(user);
+        return user as User | null;
+      }),
+      catchError(() => {
+        this.loaded = true;
+        this.loading$ = null;
+        this.state.set(null);
+        return of<User | null>(null);
+      }),
+      shareReplay(1),
+    );
+
+    this.loading$ = request$;
+    return request$;
+  }
 
   login(dto: LoginDto): Observable<User> {
-    return this.users
-      .login(dto)
-      .pipe(tap((user) => this.persist(user, dto.remember ?? false)));
+    return this.users.login(dto).pipe(tap((user) => this.setUser(user)));
   }
 
   register(dto: RegisterDto): Observable<User> {
-    return this.users.register(dto).pipe(tap((user) => this.persist(user, true)));
+    return this.users.register(dto).pipe(tap((user) => this.setUser(user)));
   }
 
   logout(): void {
-    this.state.set(null);
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem(STORAGE_KEY);
-      sessionStorage.removeItem(STORAGE_KEY);
-    }
+    this.reset();
+    this.users.logout().subscribe({ error: () => undefined });
     this.toast.info('Вы вышли из аккаунта');
   }
 
@@ -43,45 +73,21 @@ export class SessionService {
       return throwError(() => new Error('Пользователь не авторизован'));
     }
 
-    const remember =
-      typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE_KEY) !== null;
-
     return this.users
       .update(current.id, dto)
-      .pipe(tap((user) => this.persist(user, remember)));
+      .pipe(tap((user) => this.setUser(user)));
   }
 
-  private persist(user: User, remember: boolean): void {
+  /** Сбрасывает локальную сессию (например, при 401 от API). */
+  reset(): void {
+    this.state.set(null);
+    this.loaded = true;
+    this.loading$ = null;
+  }
+
+  private setUser(user: User): void {
     this.state.set(user);
-    if (typeof localStorage === 'undefined') return;
-
-    const target = remember ? localStorage : sessionStorage;
-    const other = remember ? sessionStorage : localStorage;
-    target.setItem(STORAGE_KEY, JSON.stringify(user));
-    other.removeItem(STORAGE_KEY);
-  }
-
-  private read(): User | null {
-    if (typeof localStorage === 'undefined') return null;
-
-    const raw = localStorage.getItem(STORAGE_KEY) ?? sessionStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-
-    try {
-      const parsed = JSON.parse(raw) as Partial<User> | null;
-      if (!parsed || typeof parsed.id !== 'number' || typeof parsed.email !== 'string') {
-        return null;
-      }
-
-      return {
-        id: parsed.id,
-        name: parsed.name ?? '',
-        email: parsed.email,
-        phone: parsed.phone ?? '',
-        avatar: parsed.avatar ?? '',
-      };
-    } catch {
-      return null;
-    }
+    this.loaded = true;
+    this.loading$ = null;
   }
 }

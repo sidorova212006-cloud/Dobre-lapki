@@ -1,5 +1,8 @@
 import { Routes } from '@angular/router';
+import { adminGuard } from './core/guards/admin.guard';
 import { authGuard } from './core/guards/auth.guard';
+import { guestGuard } from './core/guards/guest.guard';
+import { staffGuard } from './core/guards/staff.guard';
 
 export const routes: Routes = [
   {
@@ -20,11 +23,13 @@ export const routes: Routes = [
   {
     path: 'login',
     title: 'Вход — Добрые лапки',
+    canActivate: [guestGuard],
     loadComponent: () => import('./pages/login/login').then((m) => m.LoginPage),
   },
   {
     path: 'register',
     title: 'Регистрация — Добрые лапки',
+    canActivate: [guestGuard],
     loadComponent: () => import('./pages/register/register').then((m) => m.RegisterPage),
   },
   {
@@ -43,6 +48,20 @@ export const routes: Routes = [
     path: 'favorites',
     title: 'Избранное — Добрые лапки',
     loadComponent: () => import('./pages/favorites/favorites').then((m) => m.FavoritesPage),
+  },
+  {
+    path: 'applications',
+    title: 'Заявки — Добрые лапки',
+    canActivate: [staffGuard],
+    loadComponent: () =>
+      import('./pages/applications/applications').then((m) => m.ApplicationsPage),
+  },
+  {
+    path: 'admin/users',
+    title: 'Пользователи — Добрые лапки',
+    canActivate: [adminGuard],
+    loadComponent: () =>
+      import('./pages/admin/users/users').then((m) => m.AdminUsersPage),
   },
   {
     path: 'about',

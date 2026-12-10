@@ -29,6 +29,9 @@ public sealed class ApplicationDto
 
     /// <summary>Дата создания (UTC).</summary>
     public DateTime CreatedAt { get; init; }
+
+    /// <summary>Идентификатор автора заявки (null — историческая заявка).</summary>
+    public int? UserId { get; init; }
 }
 
 /// <summary>Запрос на создание заявки.</summary>
@@ -79,4 +82,7 @@ public sealed class ApplicationQuery
     /// <summary>Размер страницы (1–100).</summary>
     [Range(1, 100)]
     public int PageSize { get; set; } = 20;
+
+    /// <summary>Фильтр по статусу (pending, approved, rejected).</summary>
+    public ApplicationStatus? Status { get; set; }
 }

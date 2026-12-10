@@ -33,12 +33,37 @@ public sealed class InMemoryApplicationRepository : IApplicationRepository
 
     /// <inheritdoc />
     public Task<PagedResult<AdoptionApplication>> GetPagedAsync(
-        int page, int pageSize, CancellationToken cancellationToken)
+        int page, int pageSize, ApplicationStatus? status, CancellationToken cancellationToken)
     {
         lock (_sync)
         {
-            var total = _items.Count;
-            IReadOnlyList<AdoptionApplication> items = _items.Values
+            var query = _items.Values.AsEnumerable();
+            if (status is not null)
+            {
+                query = query.Where(application => application.Status == status);
+            }
+
+            var total = query.Count();
+            IReadOnlyList<AdoptionApplication> items = query
+                .OrderByDescending(application => application.CreatedAt)
+                .ThenByDescending(application => application.Id)
+                .Skip(PaginationGuard.Skip(page, pageSize))
+                .Take(pageSize)
+                .ToList();
+
+            return Task.FromResult(new PagedResult<AdoptionApplication>(items, page, pageSize, total));
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<PagedResult<AdoptionApplication>> GetForUserAsync(
+        int userId, int page, int pageSize, CancellationToken cancellationToken)
+    {
+        lock (_sync)
+        {
+            var query = _items.Values.Where(application => application.UserId == userId);
+            var total = query.Count();
+            IReadOnlyList<AdoptionApplication> items = query
                 .OrderByDescending(application => application.CreatedAt)
                 .ThenByDescending(application => application.Id)
                 .Skip(PaginationGuard.Skip(page, pageSize))

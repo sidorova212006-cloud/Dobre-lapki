@@ -67,6 +67,12 @@ public sealed class ExceptionHandlingMiddleware
     {
         DomainValidationException => (
             StatusCodes.Status400BadRequest, "validation_error", exception.Message),
+        UnauthorizedException => (
+            StatusCodes.Status401Unauthorized, "unauthorized", exception.Message),
+        ForbiddenException => (
+            StatusCodes.Status403Forbidden, "forbidden", exception.Message),
+        AccountBlockedException => (
+            StatusCodes.Status403Forbidden, "account_blocked", exception.Message),
         NotFoundException => (
             StatusCodes.Status404NotFound, "not_found", exception.Message),
         ConflictException => (

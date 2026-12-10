@@ -6,7 +6,7 @@ import { ApiError, ErrorResponse } from '../models/api-error';
 
 /**
  * Тонкая обёртка над HttpClient: единый базовый URL, JSON и обработка ошибок.
- * Все ошибки логируются с деталями и преобразуются в ApiError.
+ * Все запросы отправляются с cookie (withCredentials), ошибки преобразуются в ApiError.
  */
 @Injectable({ providedIn: 'root' })
 export class ApiService {
@@ -15,25 +15,25 @@ export class ApiService {
 
   get<T>(path: string, params?: HttpParams): Observable<T> {
     return this.http
-      .get<T>(this.url(path), { params })
+      .get<T>(this.url(path), { params, withCredentials: true })
       .pipe(catchError((error: HttpErrorResponse) => this.handleError(error)));
   }
 
   post<T>(path: string, body?: unknown): Observable<T> {
     return this.http
-      .post<T>(this.url(path), body)
+      .post<T>(this.url(path), body, { withCredentials: true })
       .pipe(catchError((error: HttpErrorResponse) => this.handleError(error)));
   }
 
   put<T>(path: string, body: unknown): Observable<T> {
     return this.http
-      .put<T>(this.url(path), body)
+      .put<T>(this.url(path), body, { withCredentials: true })
       .pipe(catchError((error: HttpErrorResponse) => this.handleError(error)));
   }
 
   delete<T = void>(path: string): Observable<T> {
     return this.http
-      .delete<T>(this.url(path))
+      .delete<T>(this.url(path), { withCredentials: true })
       .pipe(catchError((error: HttpErrorResponse) => this.handleError(error)));
   }
 
@@ -45,6 +45,7 @@ export class ApiService {
     const payload = error.error as ErrorResponse | string | null;
     const serverMessage =
       typeof payload === 'string' ? payload : (payload?.message ?? '');
+    const code = typeof payload === 'string' ? '' : (payload?.code ?? '');
     const message =
       error.status === 0
         ? 'Не удалось связаться с сервером. Проверьте, что API запущен.'
@@ -56,6 +57,6 @@ export class ApiService {
       payload: error.error,
     });
 
-    return throwError(() => new ApiError(message, error.status, error.url ?? ''));
+    return throwError(() => new ApiError(message, error.status, error.url ?? '', code));
   }
 }

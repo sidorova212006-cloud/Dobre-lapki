@@ -1,5 +1,6 @@
 using DobreLapki.Domain.Entities;
 using DobreLapki.Domain.Models;
+using DobreLapki.Domain.Security;
 using DobreLapki.Presentation.Contracts.Animals;
 using DobreLapki.Presentation.Contracts.Applications;
 using DobreLapki.Presentation.Contracts.Users;
@@ -36,7 +37,8 @@ public static class MappingExtensions
         Email = application.Email,
         Phone = application.Phone,
         About = application.About,
-        CreatedAt = application.CreatedAt
+        CreatedAt = application.CreatedAt,
+        UserId = application.UserId
     };
 
     /// <summary>Преобразует пользователя в DTO без секретов.</summary>
@@ -46,7 +48,20 @@ public static class MappingExtensions
         Name = user.Name,
         Email = user.Email,
         Phone = user.Phone,
-        Avatar = user.Avatar
+        Avatar = user.Avatar,
+        Role = UserRoles.FromRole(user.Role)
+    };
+
+    /// <summary>Преобразует пользователя в DTO админ-списка.</summary>
+    public static AdminUserDto ToAdminDto(this User user) => new()
+    {
+        Id = user.Id,
+        Name = user.Name,
+        Email = user.Email,
+        Phone = user.Phone,
+        Role = UserRoles.FromRole(user.Role),
+        IsBlocked = user.IsBlocked,
+        CreatedAt = user.CreatedAt
     };
 
     /// <summary>Преобразует запрос создания животного в доменный черновик.</summary>

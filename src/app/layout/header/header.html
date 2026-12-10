@@ -23,6 +23,27 @@
       <a class="nav__link" routerLink="/contacts" routerLinkActive="nav__link--active" (click)="closeMenu()"
         >Контакты</a
       >
+      @if (user()) {
+        <a class="nav__link" routerLink="/profile" routerLinkActive="nav__link--active" (click)="closeMenu()"
+          >Профиль</a
+        >
+        <a class="nav__link" routerLink="/favorites" routerLinkActive="nav__link--active" (click)="closeMenu()"
+          >Избранное</a
+        >
+      }
+      @if (isStaff()) {
+        <a class="nav__link" routerLink="/applications" routerLinkActive="nav__link--active" (click)="closeMenu()"
+          >Заявки</a
+        >
+      }
+      @if (isAdmin()) {
+        <a class="nav__link" routerLink="/admin/users" routerLinkActive="nav__link--active" (click)="closeMenu()"
+          >Пользователи</a
+        >
+      }
+      @if (user()) {
+        <button type="button" class="nav__link nav__link--button" (click)="logout()">Выход</button>
+      }
     </nav>
 
     <div class="actions">

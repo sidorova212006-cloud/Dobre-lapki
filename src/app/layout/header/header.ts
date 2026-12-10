@@ -18,6 +18,8 @@ export class HeaderComponent {
   private readonly router = inject(Router);
 
   protected readonly user = this.session.user;
+  protected readonly isStaff = this.session.isStaff;
+  protected readonly isAdmin = this.session.isAdmin;
   protected readonly favoritesCount = computed(() => this.favorites.count());
   protected readonly menuOpen = signal(false);
   protected readonly searchOpen = signal(false);
@@ -25,6 +27,7 @@ export class HeaderComponent {
 
   constructor() {
     this.favorites.ensureLoaded();
+    void this.session.ensureLoaded().subscribe();
   }
 
   protected toggleSearch(): void {
@@ -49,5 +52,11 @@ export class HeaderComponent {
 
   protected closeMenu(): void {
     this.menuOpen.set(false);
+  }
+
+  protected logout(): void {
+    this.session.logout();
+    this.closeMenu();
+    void this.router.navigateByUrl('/');
   }
 }

@@ -21,6 +21,10 @@ public sealed class TestWebApplicationFactory : WebApplicationFactory<Program>
         // окружения доступна уже в WebApplication.CreateBuilder, поэтому тесты
         // гарантированно идут на in-memory-заглушке, а не на PostgreSQL.
         Environment.SetEnvironmentVariable("Persistence__Provider", "InMemory");
+        Environment.SetEnvironmentVariable(
+            "Auth__Jwt__Key", "integration-test-signing-key-at-least-32-characters");
+        Environment.SetEnvironmentVariable("Auth__Jwt__Issuer", "DobreLapki");
+        Environment.SetEnvironmentVariable("Auth__Jwt__Audience", "DobreLapkiClient");
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)

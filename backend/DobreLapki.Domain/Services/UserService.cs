@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using DobreLapki.Domain.Common;
 using DobreLapki.Domain.Entities;
+using DobreLapki.Domain.Enums;
 using DobreLapki.Domain.Models;
 using DobreLapki.Domain.Repositories;
 using DobreLapki.Domain.Security;
@@ -61,7 +62,11 @@ public sealed class UserService : IUserService
             Phone = normalized.Phone ?? string.Empty,
             Avatar = BuildAvatar(normalized.Email),
             PasswordHash = hash,
-            PasswordSalt = salt
+            PasswordSalt = salt,
+            // Роль через API не выдаётся: каждый новый аккаунт — обычный пользователь.
+            Role = UserRole.User,
+            IsBlocked = false,
+            CreatedAt = DateTimeOffset.UtcNow
         };
 
         return await _repository.CreateAsync(user, cancellationToken);
@@ -73,9 +78,16 @@ public sealed class UserService : IUserService
         var normalized = UserRules.NormalizeLogin(draft);
         var user = await _repository.GetByEmailAsync(normalized.Email, cancellationToken);
 
+        // Единый текст для неизвестного email и неверного пароля: не раскрываем
+        // существование аккаунта.
         if (user is null || !_passwordHasher.Verify(normalized.Password, user.PasswordHash, user.PasswordSalt))
         {
-            throw new DomainValidationException("Неверный email или пароль.");
+            throw new UnauthorizedException("Неверный email или пароль.");
+        }
+
+        if (user.IsBlocked)
+        {
+            throw new AccountBlockedException("Аккаунт заблокирован.");
         }
 
         return user;
@@ -83,9 +95,18 @@ public sealed class UserService : IUserService
 
     /// <inheritdoc />
     public async Task<User> UpdateAsync(
-        int id, UserUpdateDraft draft, CancellationToken cancellationToken)
+        int id, UserUpdateDraft draft, int actorId, string actorRole,
+        CancellationToken cancellationToken)
     {
         var existing = await GetByIdAsync(id, cancellationToken);
+
+        // Профиль правит сам пользователь или администратор; модератор чужой профиль
+        // менять не может.
+        if (actorId != id && !string.Equals(actorRole, UserRoles.Admin, StringComparison.Ordinal))
+        {
+            throw new ForbiddenException("Доступ запрещён.");
+        }
+
         var normalized = UserRules.NormalizeUpdate(draft);
 
         var byEmail = await _repository.GetByEmailAsync(normalized.Email, cancellationToken);
@@ -103,11 +124,30 @@ public sealed class UserService : IUserService
     }
 
     /// <inheritdoc />
-    public async Task DeleteAsync(int id, CancellationToken cancellationToken)
+    public async Task DeleteAsync(
+        int id, int actorId, string actorRole, CancellationToken cancellationToken)
     {
         if (id <= 0)
         {
             throw new DomainValidationException("Идентификатор пользователя должен быть положительным.");
+        }
+
+        if (!string.Equals(actorRole, UserRoles.Admin, StringComparison.Ordinal))
+        {
+            throw new ForbiddenException("Доступ запрещён.");
+        }
+
+        var target = await _repository.GetByIdAsync(id, cancellationToken)
+            ?? throw new NotFoundException($"Пользователь с идентификатором {id} не найден.");
+
+        if (target.Id == actorId)
+        {
+            throw new ConflictException("Нельзя удалить собственный аккаунт.");
+        }
+
+        if (target.Role == UserRole.Admin)
+        {
+            throw new ConflictException("Нельзя удалить администратора.");
         }
 
         if (!await _repository.DeleteAsync(id, cancellationToken))

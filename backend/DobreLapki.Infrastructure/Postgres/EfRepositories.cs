@@ -1,6 +1,7 @@
 using DobreLapki.Domain.Common;
 using DobreLapki.Domain.Entities;
 using DobreLapki.Domain.Repositories;
+using DobreLapki.Domain.Security;
 using DobreLapki.Domain.Validation;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -30,6 +31,15 @@ internal sealed class UserRecord
 
     /// <summary>Соль пароля.</summary>
     public string PasswordSalt { get; set; } = string.Empty;
+
+    /// <summary>Роль (user/moderator/admin).</summary>
+    public string Role { get; set; } = "user";
+
+    /// <summary>Заблокирован ли аккаунт.</summary>
+    public bool IsBlocked { get; set; }
+
+    /// <summary>Дата регистрации (UTC).</summary>
+    public DateTimeOffset CreatedAt { get; set; }
 }
 
 /// <summary>Плоская запись таблицы favorites.</summary>
@@ -90,13 +100,28 @@ internal sealed class DobreLapkiDbContext(DbContextOptions<DobreLapkiDbContext> 
 internal sealed class EfUserRepository(DobreLapkiDbContext db) : IUserRepository
 {
     /// <inheritdoc />
+    public Task<PagedResult<User>> GetPagedAsync(
+        int page, int pageSize, CancellationToken cancellationToken) =>
+        GetPagedAsync(page, pageSize, null, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<PagedResult<User>> GetPagedAsync(
-        int page, int pageSize, CancellationToken cancellationToken)
+        int page, int pageSize, string? search, CancellationToken cancellationToken)
     {
-        var total = await db.Users.CountAsync(cancellationToken);
-        var records = await db.Users
-            .AsNoTracking()
-            .OrderBy(user => user.Id)
+        var query = db.Users.AsNoTracking();
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToLowerInvariant();
+            query = query.Where(user =>
+                user.Name.ToLower().Contains(term) ||
+                user.Email.ToLower().Contains(term));
+        }
+
+        var total = await query.CountAsync(cancellationToken);
+        var records = await query
+            .OrderByDescending(user => user.CreatedAt)
+            .ThenByDescending(user => user.Id)
             .Skip(PaginationGuard.Skip(page, pageSize))
             .Take(pageSize)
             .ToListAsync(cancellationToken);
@@ -154,6 +179,8 @@ internal sealed class EfUserRepository(DobreLapkiDbContext db) : IUserRepository
         record.Avatar = user.Avatar;
         record.PasswordHash = user.PasswordHash;
         record.PasswordSalt = user.PasswordSalt;
+        record.Role = UserRoles.FromRole(user.Role);
+        record.IsBlocked = user.IsBlocked;
 
         await db.SaveChangesAsync(cancellationToken);
         return user;
@@ -172,6 +199,9 @@ internal sealed class EfUserRepository(DobreLapkiDbContext db) : IUserRepository
         Avatar = record.Avatar,
         PasswordHash = record.PasswordHash,
         PasswordSalt = record.PasswordSalt,
+        Role = UserRoles.ToRole(record.Role),
+        IsBlocked = record.IsBlocked,
+        CreatedAt = record.CreatedAt,
     };
 
     private static UserRecord ToRecord(User user) => new()
@@ -183,6 +213,9 @@ internal sealed class EfUserRepository(DobreLapkiDbContext db) : IUserRepository
         Avatar = user.Avatar,
         PasswordHash = user.PasswordHash,
         PasswordSalt = user.PasswordSalt,
+        Role = UserRoles.FromRole(user.Role),
+        IsBlocked = user.IsBlocked,
+        CreatedAt = user.CreatedAt,
     };
 }
 

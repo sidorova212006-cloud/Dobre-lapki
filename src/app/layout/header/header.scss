@@ -70,6 +70,14 @@
   background: var(--color-primary);
 }
 
+.nav__link--button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
 .actions {
   display: flex;
   align-items: center;

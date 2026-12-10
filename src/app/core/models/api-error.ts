@@ -11,6 +11,7 @@ export class ApiError extends Error {
     message: string,
     readonly status: number,
     readonly url: string,
+    readonly code = '',
   ) {
     super(message);
     this.name = 'ApiError';

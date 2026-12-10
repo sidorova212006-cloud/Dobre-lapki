@@ -3,7 +3,8 @@
 Full-stack проект сайта приюта «Добрые лапки»:
 
 - **Frontend** — SPA на **Angular 20** (standalone-компоненты, сигналы, Reactive Forms).
-- **Backend** — **ASP.NET Core Web API (.NET 8)** с трёхслойной архитектурой, Swagger и xUnit-тестами.
+- **Backend** — **ASP.NET Core Web API (.NET 8)** с трёхслойной архитектурой, JWT-аутентификацией
+  в httpOnly-cookie, ролевым доступом (`user` / `moderator` / `admin`), Swagger и xUnit-тестами.
 
 Данные хранятся в **PostgreSQL**: схема создаётся SQL-скриптами (без миграций EF), животные
 и заявки работают через чистый SQL (Npgsql), пользователи и избранное — через EF Core.
@@ -26,11 +27,16 @@ In-memory-реализации сохранены для интеграцион�
 psql -h localhost -U postgres -d postgres -f backend/database/00_create_database.sql
 psql -h localhost -U postgres -d dobre_lapki -f backend/database/01_create_tables.sql
 psql -h localhost -U postgres -d dobre_lapki -f backend/database/02_seed_data.sql
+psql -h localhost -U postgres -d dobre_lapki -f backend/database/03_add_roles_and_blocking.sql
 ```
+
+Скрипт `03_add_roles_and_blocking.sql` — идемпотентный апгрейд уже существующей базы: добавляет
+роль, блокировку, `created_at` и связь заявки с пользователем. На свежей установке те же колонки
+уже есть в `01_create_tables.sql`, поэтому повторный запуск `03` ничего не меняет.
 
 Альтернатива в pgAdmin: создайте базу `dobre_lapki` вручную (правый клик по Databases →
 Create → Database, Owner `postgres`, Encoding UTF8), затем в Query Tool выбранной базы
-выполните содержимое `01_create_tables.sql` и `02_seed_data.sql`.
+выполните содержимое `01_create_tables.sql`, `02_seed_data.sql` и `03_add_roles_and_blocking.sql`.
 
 Пароль БД хранится вне git: скопируйте `appsettings.Secrets.example.json` в
 `appsettings.Secrets.json` и укажите реальный пароль в `ConnectionStrings:Default`, либо
@@ -70,23 +76,69 @@ npm test -- --watch=false --browsers=ChromeHeadless # unit-тесты (Karma/Jas
 dotnet test backend/DobreLapki.sln                 # unit + integration тесты
 ```
 
-### Демо-аккаунт
+### Демо-аккаунты
 
-| Поле   | Значение           |
-| ------ | ------------------ |
-| Email  | `user@example.com` |
-| Пароль | `password123`      |
+| Роль        | Email                 | Пароль      |
+| ----------- | --------------------- | ----------- |
+| `user`      | `user@example.com`    | `User1234!` |
+| `moderator` | `moderator@example.com` | `Mod1234!` |
+| `admin`     | `admin@example.com`   | `Admin1234!` |
 
-Демо-аккаунт существует **только в режиме `InMemory`**. В режиме `Postgres` пользователь
-регистрируется через UI/API (`POST /api/v1/users/register`); демо-заявки в базе при этом уже есть.
-
-Токенов и JWT нет: `POST /api/v1/users/login` возвращает профиль пользователя, а SPA хранит его
-в `localStorage` (или `sessionStorage`, если снять галочку «Запомнить меня»). `/profile` и
-`/apply/:animalId` защищены `authGuard`.
+Демо-аккаунты существуют **только в режиме `InMemory`**. В режиме `Postgres` пользователи
+регистрируются через UI/API (`POST /api/v1/users/register`) и получают роль `user`; роли
+повышаются вручную SQL-ом (см. раздел «Роли и авторизация»).
 
 > В режиме `InMemory` хранилище очищается при перезапуске API: 15 животных, 2 заявки и
-> демо-пользователь создаются заново из `SeedData`. В режиме `Postgres` данные сохраняются,
+> три демо-пользователя создаются заново из `SeedData`. В режиме `Postgres` данные сохраняются,
 > а каталог и две заявки загружает скрипт `02_seed_data.sql`.
+
+---
+
+## Роли и авторизация
+
+Роли хранятся строкой в `users.role`: `user` (по умолчанию при регистрации), `moderator`, `admin`.
+Неавторизованный посетитель — гость. Скрытие пунктов меню на фронтенде — только UX; все
+ограничения дополнительно проверяются на бэкенде атрибутами `[Authorize]`.
+
+### Матрица прав
+
+| Действие | Гость | `user` | `moderator` | `admin` |
+| --- | :---: | :---: | :---: | :---: |
+| Каталог, карточка животного, «О нас», «Контакты» | ✓ | ✓ | ✓ | ✓ |
+| Регистрация, вход | ✓ | — | — | — |
+| Свой профиль (`GET`/`PUT` `/users/{id}`) | — | ✓ | ✓ | ✓ |
+| Избранное (глобальный список) | ✓ | ✓ | ✓ | ✓ |
+| Создание заявки и просмотр своих заявок | — | ✓ | ✓ | ✓ |
+| Все заявки и смена статусов | — | — | ✓ | ✓ |
+| CRUD животных через API | — | — | ✓ | ✓ |
+| Список пользователей, блокировка/разблокировка | — | — | — | ✓ |
+| Удаление пользователей (кроме себя и админов) | — | — | — | ✓ |
+
+### Сессия, cookie и блокировка
+
+- `POST /api/v1/users/login` возвращает `UserDto` и ставит **JWT (HS256)** в httpOnly-cookie
+  `access_token` (`SameSite=Strict`, `Secure` вне Development). Профиль больше не хранится в
+  `localStorage`/`sessionStorage`: SPA восстанавливает сессию через `GET /api/v1/users/me`.
+- Флаг `remember` при входе управляет сроком cookie: «запомнить меня» — `RememberDays` (30 дней),
+  иначе — session-cookie.
+- Роль — claim `ClaimTypes.Role` подписанного токена; `user_id` берётся из claim
+  `ClaimTypes.NameIdentifier`, а не из тела запроса.
+- `OnTokenValidated` на каждом запросе загружает пользователя из БД: удалённый или заблокированный
+  аккаунт получает `401`, даже если cookie ещё жива. При входе заблокированный получает
+  `403 account_blocked`.
+- Чужой профиль: `moderator`/`admin` может прочитать, править — только сам пользователь или `admin`
+  (иначе `403`). Чужая заявка для обычного пользователя отдаёт `404` (защита от IDOR).
+
+### Повышение ролей (Postgres)
+
+API выдачи ролей нет — первый администратор и модератор назначаются вручную:
+
+```sql
+UPDATE users SET role = 'admin'     WHERE lower(email) = 'admin@example.com';
+UPDATE users SET role = 'moderator' WHERE lower(email) = 'moderator@example.com';
+```
+
+Роль нельзя передать через регистрацию или правку профиля: поле `role` в запросах игнорируется.
 
 ---
 
@@ -100,15 +152,17 @@ backend/
 ├── DobreLapki.Presentation/    # контроллеры, DTO, middleware, Program.cs, конфигурация
 └── DobreLapki.Tests/           # xUnit: домен, репозитории, интеграционные тесты API
 
-backend/database/               # SQL-скрипты схемы и идемпотентного сида (00 → 01 → 02)
+backend/database/               # SQL-скрипты схемы, сида и апгрейда ролей (00 → 01 → 02 → 03)
 ```
 
 - **Domain** не ссылается на Infrastructure/Presentation. Здесь живут `Animal`, `Application`,
   `User`, доменные правила (`AnimalRules`, `ApplicationRules`, `UserRules`), `TextSanitizer`
-  (защита от XSS), `PaginationGuard`, `IFileStorage`, `IPasswordHasher` и доменные сервисы.
+  (защита от XSS), `PaginationGuard`, `IFileStorage`, `IPasswordHasher`, роли (`UserRole`,
+  `UserRoles`), контракт `ITokenService` и доменные сервисы.
 - **Infrastructure** содержит PostgreSQL-реализации репозиториев: чистый SQL (Npgsql) для
-  животных и заявок, EF Core — для пользователей и избранного. In-memory реализации остались
-  для тестов и запуска без БД; PBKDF2-хеширование паролей — общее для обоих режимов.
+  животных и заявок, EF Core — для пользователей и избранного. Здесь же `JwtTokenService` и
+  `AuthOptions`. In-memory реализации остались для тестов и запуска без БД; PBKDF2-хеширование
+  паролей — общее для обоих режимов.
 - **Presentation** — тонкие контроллеры: валидация DTO, маппинг в доменные черновики, вызов
   сервисов. Ошибки обрабатываются глобально.
 - Настройки — через `IOptions<T>` с `ValidateDataAnnotations()` и `ValidateOnStart()`.
@@ -118,37 +172,43 @@ backend/database/               # SQL-скрипты схемы и идемпо�
 ### API
 
 Базовый путь: `/api/v1`. Все списки постраничные: `{ items, page, pageSize, totalCount }`.
+В колонке «Доступ» указаны роли; `[Authorize]` — любой авторизованный пользователь.
 
-| Метод | Путь | Назначение |
-| ----- | ---- | ---------- |
-| `GET` | `/health` | Проверка доступности |
-| `GET` | `/animals` | Каталог: `page`, `pageSize`, `types`, `genders`, `ages`, `search`, `sort` |
-| `GET` | `/animals/popular?count=5` | Популярные животные |
-| `GET` | `/animals/{id}` | Карточка животного |
-| `POST` | `/animals` | Создать животное (`201` + `Location`) |
-| `PUT` | `/animals/{id}` | Обновить животное |
-| `DELETE` | `/animals/{id}` | Удалить животное (`204`) |
-| `GET` | `/applications` | Заявки (постранично, сначала новые) |
-| `GET` | `/applications/{id}` | Заявка по id |
-| `POST` | `/applications` | Создать заявку (`201` + `Location`) |
-| `PUT` | `/applications/{id}` | Изменить статус заявки |
-| `DELETE` | `/applications/{id}` | Удалить заявку (`204`) |
-| `GET` | `/users` | Пользователи (постранично) |
-| `GET` | `/users/{id}` | Пользователь по id |
-| `POST` | `/users/register` | Регистрация (`201` + `Location`) |
-| `POST` | `/users/login` | Вход (`200`, без токена) |
-| `PUT` | `/users/{id}` | Обновить профиль |
-| `DELETE` | `/users/{id}` | Удалить пользователя (`204`) |
-| `GET` | `/favorites` | Постраничный список id избранного |
-| `POST` | `/favorites/{animalId}` | Добавить в избранное (`201`) |
-| `DELETE` | `/favorites/{animalId}` | Удалить из избранного (`204`) |
+| Метод | Путь | Доступ | Назначение |
+| ----- | ---- | ------ | ---------- |
+| `GET` | `/health` | все | Проверка доступности |
+| `GET` | `/animals` | все | Каталог: `page`, `pageSize`, `types`, `genders`, `ages`, `search`, `sort` |
+| `GET` | `/animals/popular?count=5` | все | Популярные животные |
+| `GET` | `/animals/{id}` | все | Карточка животного |
+| `POST` | `/animals` | `moderator`, `admin` | Создать животное (`201` + `Location`) |
+| `PUT` | `/animals/{id}` | `moderator`, `admin` | Обновить животное |
+| `DELETE` | `/animals/{id}` | `moderator`, `admin` | Удалить животное (`204`) |
+| `GET` | `/applications?status=` | `moderator`, `admin` | Все заявки, фильтр по статусу |
+| `GET` | `/applications/my` | `[Authorize]` | Свои заявки, сначала новые |
+| `GET` | `/applications/{id}` | владелец или staff | Заявка по id; чужая → `404` |
+| `POST` | `/applications` | `[Authorize]` | Создать заявку (`201` + `Location`), автор из токена |
+| `PUT` | `/applications/{id}` | `moderator`, `admin` | Изменить статус заявки |
+| `DELETE` | `/applications/{id}` | `admin` | Удалить заявку (`204`) |
+| `GET` | `/users/me` | `[Authorize]` | Текущий пользователь по cookie |
+| `GET` | `/users/{id}` | сам/staff | Пользователь по id |
+| `POST` | `/users/register` | все | Регистрация (`201` + cookie, роль `user`) |
+| `POST` | `/users/login` | все | Вход (`200` + cookie), `remember` |
+| `POST` | `/users/logout` | `[Authorize]` | Выход (`204`, cookie удаляется) |
+| `PUT` | `/users/{id}` | сам или `admin` | Обновить профиль |
+| `DELETE` | `/users/{id}` | `admin` | Удалить пользователя (`204`; себя/админов нельзя) |
+| `GET` | `/admin/users?page&pageSize&search` | `admin` | Пользователи с поиском |
+| `PUT` | `/admin/users/{id}/block` | `admin` | Заблокировать пользователя |
+| `PUT` | `/admin/users/{id}/unblock` | `admin` | Разблокировать пользователя |
+| `GET` | `/favorites` | все | Постраничный список id избранного |
+| `POST` | `/favorites/{animalId}` | все | Добавить в избранное (`201`) |
+| `DELETE` | `/favorites/{animalId}` | все | Удалить из избранного (`204`) |
 
 Фильтры-мультивыборы передаются через запятую: `types=cat,dog`, `genders=male`,
 `ages=under1,from1to3,over3`. Сортировка: `newest`, `oldest`, `name`. `pageSize` ограничен
 доменом (максимум 100).
 
-Коды ответов: `200`, `201` + `Location`, `204`, `400`, `404`, `409`, `500`. Любая ошибка имеет
-единый формат:
+Коды ответов: `200`, `201` + `Location`, `204`, `400`, `401`, `403`, `404`, `409`, `500`.
+Любая ошибка, включая `OnChallenge`/`OnForbidden` ASP.NET, имеет единый формат:
 
 ```json
 {
@@ -157,6 +217,15 @@ backend/database/               # SQL-скрипты схемы и идемпо�
   "traceId": "0HNPQL727K74P:00000006"
 }
 ```
+
+| HTTP | `code` | Когда |
+| ---: | --- | --- |
+| `400` | `validation_error` | Неверные данные запроса |
+| `401` | `unauthorized` | Нет/битая/заблокированная сессия; неверный email или пароль |
+| `403` | `forbidden` | Роль не подходит («Доступ запрещён») |
+| `403` | `account_blocked` | Вход в заблокированный аккаунт |
+| `404` | `not_found` | Ресурс не найден, включая чужие заявки (IDOR) |
+| `409` | `conflict` | Email занят; блокировка/удаление себя или администратора |
 
 Валидация выполняется на трёх уровнях: атрибуты DTO, доменные правила и проверки сервисов.
 Строки проходят санитизацию (`TextSanitizer`), все асинхронные методы принимают
@@ -167,10 +236,14 @@ backend/database/               # SQL-скрипты схемы и идемпо�
 ## Frontend: работа с API
 
 - `core/services/api.service.ts` — тонкая обёртка над `HttpClient`: базовый URL `/api/v1`,
-  `get/post/put/delete`, `catchError` с логированием деталей в консоль и преобразованием в
-  `ApiError` (`code`, `message`, `traceId`).
-- `core/services/animals.service.ts`, `applications.service.ts`, `users.service.ts` — фичевые
-  сервисы; `session.service.ts` и `favorites.service.ts` используют их.
+  `get/post/put/delete`, все запросы с `withCredentials: true` (httpOnly-cookie), `catchError` с
+  логированием деталей в консоль и преобразованием в `ApiError` (`code`, `message`, `traceId`).
+- `core/interceptors/auth.interceptor.ts` — `401` на защищённых запросах сбрасывает сессию и
+  ведёт на `/login?redirect=...`, `403` показывает сообщение сервера через `ToastService`.
+- `core/services/session.service.ts` — сессия только в памяти (сигнал `user`), восстановление
+  через `GET /users/me`, методы `login/register/logout/updateProfile`, флаги `isStaff`/`isAdmin`.
+- `core/services/animals.service.ts`, `applications.service.ts`, `users.service.ts`,
+  `admin.service.ts` — фичевые сервисы; `session.service.ts` и `favorites.service.ts` используют их.
 - `core/interceptors/loading.interceptor.ts` + `LoaderService` — глобальный тонкий индикатор
   загрузки вверху страницы. Локальные спиннеры — у кнопок отправки форм (`ButtonComponent`
   с `[loading]`).
@@ -196,11 +269,11 @@ src/
     ├── app.routes.ts              # ленивые маршруты (loadComponent)
     ├── app.ts / app.html / app.scss
     ├── core/
-    │   ├── models/                # Animal, Application, User, PagedResult, ApiError, фильтры
-    │   ├── interceptors/          # loading.interceptor.ts
-    │   ├── services/              # ApiService, AnimalsService, ApplicationsService,
-    │   │                          # UsersService, SessionService, FavoritesService, LoaderService
-    │   ├── guards/auth.guard.ts   # AuthGuard для /profile и /apply
+    │   ├── models/                # Animal, Application, User/AdminUser, PagedResult, ApiError
+    │   ├── interceptors/          # loading.interceptor.ts, auth.interceptor.ts (401/403)
+    │   ├── services/              # ApiService, AnimalsService, ApplicationsService, UsersService,
+    │   │                          # AdminService, SessionService, FavoritesService, LoaderService
+    │   ├── guards/                # authGuard, guestGuard, staffGuard, adminGuard
     │   └── utils/                 # async-state, form-errors
     ├── layout/
     │   ├── header/                # sticky-шапка, бургер, поиск, избранное, аватар
@@ -212,6 +285,8 @@ src/
     └── pages/                     # экраны (lazy)
         ├── home, animal-detail, about, contacts
         ├── catalog, favorites, profile, apply
+        ├── applications/          # модерация заявок (staff)
+        ├── admin/users/           # админ-список пользователей (admin)
         ├── login, register
         └── not-found
 ```
@@ -223,10 +298,12 @@ src/
 | `/`                | Главная: hero-карусель (3 слайда) + популярные    |
 | `/animals`         | Каталог с фильтрами и сортировкой                 |
 | `/animals/:id`     | Карточка животного с галереей                     |
-| `/login`           | Вход (без шапки)                                  |
-| `/register`        | Регистрация (без шапки)                           |
+| `/login`           | Вход (без шапки, только для гостя)                 |
+| `/register`        | Регистрация (без шапки, только для гостя)          |
 | `/apply/:animalId` | Заявка на усыновление (только для авторизованных) |
 | `/profile`         | Профиль и «Мои заявки» (только для авторизованных)|
+| `/applications`    | Модерация заявок (`moderator`/`admin`)             |
+| `/admin/users`     | Пользователи: поиск, блокировка (только `admin`)   |
 | `/favorites`       | Избранное                                         |
 | `/about`           | О нас                                             |
 | `/contacts`        | Контакты                                          |
@@ -236,13 +313,17 @@ src/
 
 ## Тесты
 
-- **Backend:** 79 тестов — доменные правила и `PaginationGuard`, in-memory репозитории,
+- **Backend:** 104 теста — доменные правила и `PaginationGuard`, in-memory репозитории,
   маппинг enum'ов БД (`DbEnums`), интеграционные тесты через `WebApplicationFactory`
   (статусы, `Location`, единый формат ошибок, пагинация, избранное, вход/регистрация).
-  Интеграционные тесты принудительно идут на `InMemory` через `Persistence__Provider`.
+  Отдельные наборы проверяют роли и блокировку: `UsersApiTests`, `AdminUsersApiTests`,
+  `ApplicationsAuthTests`, `AnimalsAuthTests` (401/403/404/409, живая cookie заблокированного,
+  запрет блокировки себя/админов, IDOR). Интеграционные тесты идут на `InMemory` через
+  `Persistence__Provider`.
 - **Frontend:** Karma/Jasmine + `HttpTestingController` — `ApiService` (включая преобразование
-  ошибок), `AnimalsService` (параметры фильтров и пагинации), `SessionService` (вход,
-  регистрация, профиль), `FavoritesService`, а также smoke-тест `App`.
+  ошибок), `AnimalsService`, `SessionService` (восстановление через `/users/me`, вход/выход,
+  проброс 403), guards (`guest`, `staff`, `admin`), страницы `/admin/users` и `/applications`,
+  шапка (пункты меню по роли), `FavoritesService`, smoke-тест `App`.
 
 ---
 
@@ -290,9 +371,10 @@ SVG-заглушка (data URI, без сети).
 - **Иконки.** Официальные иконки `lucide-angular` с локальным резолвом вместо DI-токена
   `LUCIDE_ICONS`: набор `APP_ICONS` импортирует нужные иконки, а `IconComponent` выбирает иконку
   по kebab-имени и рендерит через `<lucide-icon [img]>`.
-- **Без JWT.** В учебном backend авторизация сведена к простым endpoint'ам входа/регистрации:
-  сервер возвращает профиль, SPA хранит его локально. Токены и защита маршрутов на сервере не
-  добавлялись.
+- **JWT в httpOnly-cookie.** Серверная аутентификация: JWT (HS256) с ролью в claim'ах хранится
+  в httpOnly-cookie `access_token`, SPA не имеет доступа к токену и восстанавливает профиль через
+  `/users/me`. Административные и модераторские операции закрыты `[Authorize(Roles = ...)]`;
+  блокировка проверяется по БД на каждом запросе (`OnTokenValidated`).
 - **Избранное** — отдельные add/remove endpoint'ы (`POST`/`DELETE /favorites/{animalId}`),
   список отдаётся постранично как id, чтобы не дублировать данные животных.
 - **Пароли** хешируются PBKDF2 (`PasswordHasher`), в открытом виде не хранятся и не логируются.
@@ -316,8 +398,8 @@ SVG-заглушка (data URI, без сети).
 ## Проверка качества
 
 - `npm run build` проходит без ошибок (production); `strict` + `strictTemplates`, без `any`.
-- `dotnet build` — без предупреждений и ошибок; `dotnet test` — 71/71.
-- `npm test` — 14/14 в headless Chrome.
+- `dotnet build` — без предупреждений и ошибок; `dotnet test` — 104/104.
+- `npm test` — 22/22 в headless Chrome.
 - Все списки: skeleton → ошибка с кнопкой «Повторить» → пустое состояние.
 - Формы: валидация, блокировка кнопки при невалидности/отправке, локальный спиннер, ошибки под
   полями, серверные ошибки — toast + консоль.
