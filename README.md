@@ -1,5 +1,7 @@
 # Добрые лапки — приют для животных
 
+[![CI](https://github.com/sidorova212006-cloud/Dobre-lapki/actions/workflows/unit.yml/badge.svg)](https://github.com/sidorova212006-cloud/Dobre-lapki/actions/workflows/unit.yml)
+
 Full-stack проект сайта приюта «Добрые лапки»:
 
 - **Frontend** — SPA на **Angular 20** (standalone-компоненты, сигналы, Reactive Forms).
@@ -71,9 +73,10 @@ Dev-сервер проксирует `/api` на `http://localhost:5254` (`prox
 ### Сборка и тесты
 
 ```bash
-npm run build                                      # production-сборка SPA
-npm test -- --watch=false --browsers=ChromeHeadless # unit-тесты (Karma/Jasmine)
-dotnet test backend/DobreLapki.sln                 # unit + integration тесты
+npm run build       # production-сборка SPA
+npm run test:ci     # unit-тесты как в CI: без watch, ChromeHeadlessNoSandbox
+npm test            # unit-тесты в watch-режиме (Karma/Jasmine)
+dotnet test backend/DobreLapki.sln # unit + integration тесты
 ```
 
 ### Демо-аккаунты
@@ -313,17 +316,46 @@ src/
 
 ## Тесты
 
-- **Backend:** 104 теста — доменные правила и `PaginationGuard`, in-memory репозитории,
-  маппинг enum'ов БД (`DbEnums`), интеграционные тесты через `WebApplicationFactory`
-  (статусы, `Location`, единый формат ошибок, пагинация, избранное, вход/регистрация).
-  Отдельные наборы проверяют роли и блокировку: `UsersApiTests`, `AdminUsersApiTests`,
-  `ApplicationsAuthTests`, `AnimalsAuthTests` (401/403/404/409, живая cookie заблокированного,
-  запрет блокировки себя/админов, IDOR). Интеграционные тесты идут на `InMemory` через
-  `Persistence__Provider`.
-- **Frontend:** Karma/Jasmine + `HttpTestingController` — `ApiService` (включая преобразование
-  ошибок), `AnimalsService`, `SessionService` (восстановление через `/users/me`, вход/выход,
-  проброс 403), guards (`guest`, `staff`, `admin`), страницы `/admin/users` и `/applications`,
-  шапка (пункты меню по роли), `FavoritesService`, smoke-тест `App`.
+- **Backend:** 108 тестов (104 обычных + 4 регрессионных на PostgreSQL) — доменные правила и
+  `PaginationGuard`, in-memory репозитории, маппинг enum'ов БД (`DbEnums`), интеграционные тесты
+  через `WebApplicationFactory` (статусы, `Location`, единый формат ошибок, пагинация, избранное,
+  вход/регистрация). Отдельные наборы проверяют роли и блокировку: `UsersApiTests`,
+  `AdminUsersApiTests`, `ApplicationsAuthTests`, `AnimalsAuthTests` (401/403/404/409, живая cookie
+  заблокированного, запрет блокировки себя/админов, IDOR). Интеграционные тесты идут на `InMemory`
+  через `Persistence__Provider`.
+- **Регрессия на PostgreSQL:** `PostgresRepositoriesTests` проверяет SQL- и EF-репозитории на
+  реальной базе (постраничная выдача заявок и фильтр по статусу, заявки пользователя, поиск
+  пользователей, роли/блокировка, enum'ы в колонках). Без переменной окружения
+  `DOBRE_LAPKI_TEST_CONNECTION` эти 4 теста честно скипаются, поэтому локальный
+  `dotnet test` остаётся зелёным.
+- **Frontend:** 22 теста — Karma/Jasmine + `HttpTestingController`: `ApiService` (включая
+  преобразование ошибок), `AnimalsService`, `SessionService` (восстановление через `/users/me`,
+  вход/выход, проброс 403), guards (`guest`, `staff`, `admin`), страницы `/admin/users` и
+  `/applications`, шапка (пункты меню по роли), `FavoritesService`, smoke-тест `App`.
+
+---
+
+## CI
+
+Непрерывная интеграция настроена на **GitHub Actions** (`.github/workflows/`), без CD и деплоя.
+
+- **`unit.yml`** — на каждый пуш в любую ветку:
+  - `client-unit` — Karma/Jasmine в headless-Chrome с лаунчером `ChromeHeadlessNoSandbox`
+    (в CI-контейнере sandbox Chrome недоступен);
+  - `api-unit` — все xUnit-тесты на in-memory-хранилище; регрессионный тест на PostgreSQL без
+    `DOBRE_LAPKI_TEST_CONNECTION` скипается.
+- **`pr-checks.yml`** — полный гейт на Pull Request:
+  - `unit` — переиспользует `unit.yml` через `workflow_call`, поэтому прогоны на пушах и в PR
+    идентичны;
+  - `client-build` — production-сборка SPA: strict-шаблоны и бюджеты бандла из `angular.json`;
+  - `api-postgres` — те же тесты API, но на реальной PostgreSQL: service-контейнер `postgres:16`,
+    схема применяется идемпотентными скриптами `backend/database/01–03`, строка подключения
+    передаётся только через переменную окружения (в коде и workflow секретов нет).
+
+Новый прогон в той же ветке/PR отменяет предыдущий (`concurrency`). Имена джоб
+`client-unit`, `api-unit`, `client-build`, `api-postgres` можно включить в required status checks
+branch protection, чтобы PR нельзя было слить до зелёного CI. Статус `unit.yml` показывает бейдж
+в начале README.
 
 ---
 
@@ -398,8 +430,9 @@ SVG-заглушка (data URI, без сети).
 ## Проверка качества
 
 - `npm run build` проходит без ошибок (production); `strict` + `strictTemplates`, без `any`.
-- `dotnet build` — без предупреждений и ошибок; `dotnet test` — 104/104.
-- `npm test` — 22/22 в headless Chrome.
+- `dotnet build` — без предупреждений и ошибок; `dotnet test` — 108 тестов (104 проходят,
+  4 регрессионных на PostgreSQL скипаются без `DOBRE_LAPKI_TEST_CONNECTION`).
+- `npm run test:ci` — 22/22 в headless Chrome (`ChromeHeadlessNoSandbox`, как в CI).
 - Все списки: skeleton → ошибка с кнопкой «Повторить» → пустое состояние.
 - Формы: валидация, блокировка кнопки при невалидности/отправке, локальный спиннер, ошибки под
   полями, серверные ошибки — toast + консоль.
