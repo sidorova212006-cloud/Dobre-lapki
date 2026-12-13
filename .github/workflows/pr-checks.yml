@@ -51,7 +51,9 @@ jobs:
         image: postgres:16
         env:
           POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
+          # Пароль тестовой БД — только из секрета репозитория POSTGRES_PASSWORD,
+          # в workflow и коде его нет.
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           POSTGRES_DB: dobre_lapki
         ports:
           - 5432:5432
@@ -68,8 +70,11 @@ jobs:
           dotnet-version: 8.0.x
 
       - name: Схема БД (01–03 — идемпотентные скрипты)
+        # PGPASSWORD не попадает в аргументы командной строки и маскируется в логах.
+        env:
+          PGPASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
         run: |
-          psql "postgresql://postgres:postgres@127.0.0.1:5432/dobre_lapki" \
+          psql -h 127.0.0.1 -p 5432 -U postgres -d dobre_lapki \
             -v ON_ERROR_STOP=1 \
             -f backend/database/01_create_tables.sql \
             -f backend/database/02_seed_data.sql \
@@ -77,5 +82,5 @@ jobs:
 
       - name: Тесты API (xUnit, реальная PostgreSQL)
         env:
-          DOBRE_LAPKI_TEST_CONNECTION: "Host=127.0.0.1;Port=5432;Database=dobre_lapki;Username=postgres;Password=postgres"
+          DOBRE_LAPKI_TEST_CONNECTION: "Host=127.0.0.1;Port=5432;Database=dobre_lapki;Username=postgres;Password=${{ secrets.POSTGRES_PASSWORD }}"
         run: dotnet test backend/DobreLapki.sln --nologo

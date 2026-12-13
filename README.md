@@ -350,7 +350,13 @@ src/
   - `client-build` — production-сборка SPA: strict-шаблоны и бюджеты бандла из `angular.json`;
   - `api-postgres` — те же тесты API, но на реальной PostgreSQL: service-контейнер `postgres:16`,
     схема применяется идемпотентными скриптами `backend/database/01–03`, строка подключения
-    передаётся только через переменную окружения (в коде и workflow секретов нет).
+    передаётся только через переменную окружения.
+
+Пароль тестовой БД хранится в **секрете репозитория** `POSTGRES_PASSWORD`
+(Settings → Secrets and variables → Actions); в workflow и коде его нет. Его получают
+service-контейнер, `psql` (через `PGPASSWORD`) и тесты (через `DOBRE_LAPKI_TEST_CONNECTION`).
+Для PR из форка секреты недоступны — такой PR должен добавить секрет в настройках репозитория
+или запускаться из ветки этого же репозитория.
 
 Новый прогон в той же ветке/PR отменяет предыдущий (`concurrency`). Имена джоб
 `client-unit`, `api-unit`, `client-build`, `api-postgres` можно включить в required status checks
